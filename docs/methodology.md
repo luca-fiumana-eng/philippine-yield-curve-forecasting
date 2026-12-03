@@ -2,31 +2,41 @@
 
 ## Weekly clock
 
-For tenor $j$, the record indexed by $t$ contains a forecast of the yield $y_{j,t+h}$, measured in percent. Horizons of 1, 3, 6 and 12 months mean exactly 4, 13, 26 and 52 weeks. Each date join uses calendar time. Each horizon and maturity has its own filter, initialized independently in each split. The following schematics adapt the author's original engineering drawings.
+For tenor $j$, the record indexed by $t$ contains a forecast of the yield $y_{j,t+h}$, measured in percent. Horizons of 1, 3, 6 and 12 months mean exactly 4, 13, 26 and 52 weeks. Each date join uses calendar time. Each horizon and maturity has its own filter, initialized independently in each split. The following schematics reproduce the author's original engineering drawings.
 
 ![Component forecasts, weighting and disabled correction branches](diagrams/slide-1.png)
+
+The first drawing shows the development architecture, including optional bias, trend and forecast-macro branches. Their contributions to the published forecast are zero.
 
 XGBoost fits yield **levels** separately for each tenor and horizon. Its six macro inputs are the US ten-year yield and federal funds rate at the origin, US unemployment and GDP with 26-week lags, Philippine inflation with a four-week lag and Philippine GDP with a 26-week lag. The historical notebook uses 100 trees, depth 3, learning rate 0.1 and seed 42. A training target must precede the origin in its direct XGBoost refit. The univariate SARIMAX implementation uses ARIMA(1,1,1), expanding history through the origin, no exogenous variables and the last of the next $h$ predicted levels. Archive replay uses the saved component forecasts.
 
 ## State model and measurement
 
-$$
-x=(\ell,b,\beta_X,\beta_S,w)^\top,\qquad
-F=\begin{pmatrix}1&1&0&0&0\\0&\phi&0&0&0\\0&0&.95&0&0\\0&0&0&.95&0\\0&0&0&0&1\end{pmatrix},
-\quad H=(1,0,0,0,0).
-$$
+The state order is **level, trend, XGBoost bias, SARIMAX bias, XGBoost weight**. The measurement row is **H = [1, 0, 0, 0, 0]**. Each row of the transition matrix **F** gives the next component, and each column identifies a previous component.
+
+| Next state ↓ / previous state → | Level | Trend | XGB bias | SAR bias | XGB weight |
+|---|---:|---:|---:|---:|---:|
+| Level | 1 | 1 | 0 | 0 | 0 |
+| Trend | 0 | φ | 0 | 0 | 0 |
+| XGB bias | 0 | 0 | 0.95 | 0 | 0 |
+| SAR bias | 0 | 0 | 0 | 0.95 | 0 |
+| XGB weight | 0 | 0 | 0 | 0 | 1 |
 
 The time update is $x^-=Fx^+$, $P^-=FP^+F^\top+Q$, with diagonal $Q$. For the observed yield the innovation is $v=y-Hx^-$, $S=HP^-H^\top+R$, $K=P^-H^\top S^{-1}$, $x^+=x^-+Kv$ and $P^+=(I-KH)P^-$. The notebook uses $R=R_\mathrm{base}+(V_X+V_S)/2$. The prior covariance is block diagonal. The level measurement cannot update the weight through a cross-covariance under these dynamics. The weight receives a **separate scalar pseudo-observation**.
 
 ![Five-dimensional state and matured-error update](diagrams/slide-2.png)
 
+The second drawing preserves the historical ±0.02 heuristic. The published filter uses the scalar gain below. See [Understanding the Kalman filter](kalman-filter.md) for a worked example.
+
 At origin $t$ emit $\hat y_{t+h|t}=w_t^-X_t+(1-w_t^-)S_t$. Then retrieve the components issued at $t-h$. With $e_{i,t}=f_{i,t-h}-y_t$, update $V_{i,t}=\lambda V_{i,t-1}+(1-\lambda)e_{i,t}^2$. These are uncentered error second moments. Set $V_{X,0}=V_{S,0}=0.1$, $P_{w,0}=0.01$. The first emission uses the prior. Each later processed origin adds $Q_w$ once, matching the archive even across gaps in future-origin records.
 
-$$
-z_t=\frac{V_{S,t}}{V_{X,t}+V_{S,t}},\quad
-g_t=\frac{P_w^-}{P_w^-+R_w},\quad
-w_t^+=\operatorname{clip}(w_t^-+g_t(z_t-w_t^-),0,0.30),\quad P_w^+=(1-g_t)P_w^-.
-$$
+| Weight update | Equation |
+|---|---|
+| Target from matured errors | z = Vₛ / (Vₓ + Vₛ) |
+| Scalar gain | g = P⁻ / (P⁻ + Rw) |
+| Unconstrained update | u = w⁻ + g(z − w⁻) |
+| Issued at the next origin | w⁺ = min(0.30, max(0, u)) |
+| Posterior variance | P⁺ = (1 − g)P⁻ |
 
 The CSV stores $w_t^+$ after assimilation. The emitted forecast uses $w_t^-$. Missing matured forecasts skip assimilation. Bias and trend multipliers are zero, forecast macro adjustment is off, and the 99-percentage-point step limit never binds in the verified replay. The weight-only implementation reproduces the active block of the model.
 
