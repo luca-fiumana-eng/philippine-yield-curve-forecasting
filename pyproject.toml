@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ph-yields"
+version = "1.0.0"
+description = "Causal forecast combination for the Philippine government yield curve"
+requires-python = ">=3.10"
+dynamic = ["dependencies"]
+
+[tool.setuptools.dynamic]
+dependencies = {file = ["requirements.txt"]}
+
+[project.optional-dependencies]
+refit = ["xgboost>=2,<4", "scikit-learn>=1.4,<2", "statsmodels>=0.14,<0.15"]
+
+[project.scripts]
+ph-yields = "ph_yields.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
