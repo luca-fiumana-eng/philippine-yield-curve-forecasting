@@ -12,7 +12,9 @@ Across the four test horizons the combination reduces mean tenor RMSE relative t
 
 For an origin *t*, the reference forecast is the weighted sum of XGBoost and SARIMAX. The filter emits the forecast, then assimilates component errors from the origin exactly *h* weeks earlier. XGBoost predicts levels from macro features. SARIMAX uses the history of the individual tenor. Bias, trend and forecast-macro corrections contribute zero to the final emission.
 
-![Original engineering schematic adapted to the evaluated model](docs/diagrams/slide-1.png)
+![Original engineering schematic showing the development architecture](docs/diagrams/slide-1.png)
+
+Start with [Understanding the Kalman filter](docs/kalman-filter.md) for the intuition, equations and a worked example. The original drawing includes optional branches disabled in the reported forecast.
 
 The [technical specification](docs/methodology.md) includes both engineering schematics, the state transition and observation matrices, scalar weight update, initialization, clipping, calendar timing, benchmark definitions and HAC estimator. The [data dictionary](data/README.md) defines each input and its provenance.
 
